@@ -222,7 +222,87 @@ int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out
 // The caller is responsible for calling free(*data_out).
 // Returns 0 on success, -1 on error (file not found, corrupt, etc.).
 int object_read(const ObjectID *id, ObjectType *type_out, void **data_out, size_t *len_out) {
-    // TODO: Implement
-    (void)id; (void)type_out; (void)data_out; (void)len_out;
-    return -1;
+    char path[512];
+    object_path(id, path, sizeof(path));
+
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return -1;
+    }
+    long file_len = ftell(f);
+    if (file_len < 0 || fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        return -1;
+    }
+
+    uint8_t *buffer = malloc((size_t)file_len);
+    if (!buffer) {
+        fclose(f);
+        return -1;
+    }
+
+    if (file_len > 0 && fread(buffer, 1, (size_t)file_len, f) != (size_t)file_len) {
+        free(buffer);
+        fclose(f);
+        return -1;
+    }
+    fclose(f);
+
+    ObjectID actual;
+    compute_hash(buffer, (size_t)file_len, &actual);
+    if (memcmp(actual.hash, id->hash, HASH_SIZE) != 0) {
+        free(buffer);
+        return -1;
+    }
+
+    uint8_t *nul = memchr(buffer, '\0', (size_t)file_len);
+    if (!nul) {
+        free(buffer);
+        return -1;
+    }
+
+    size_t header_len = (size_t)(nul - buffer);
+    char header[64];
+    if (header_len >= sizeof(header)) {
+        free(buffer);
+        return -1;
+    }
+    memcpy(header, buffer, header_len);
+    header[header_len] = '\0';
+
+    char type_str[16];
+    size_t expected_len = 0;
+    if (sscanf(header, "%15s %zu", type_str, &expected_len) != 2) {
+        free(buffer);
+        return -1;
+    }
+
+    if (strcmp(type_str, "blob") == 0) *type_out = OBJ_BLOB;
+    else if (strcmp(type_str, "tree") == 0) *type_out = OBJ_TREE;
+    else if (strcmp(type_str, "commit") == 0) *type_out = OBJ_COMMIT;
+    else {
+        free(buffer);
+        return -1;
+    }
+
+    size_t data_offset = header_len + 1;
+    if ((size_t)file_len < data_offset || (size_t)file_len - data_offset != expected_len) {
+        free(buffer);
+        return -1;
+    }
+
+    void *data = malloc(expected_len > 0 ? expected_len : 1);
+    if (!data) {
+        free(buffer);
+        return -1;
+    }
+    if (expected_len > 0) memcpy(data, buffer + data_offset, expected_len);
+
+    free(buffer);
+    *data_out = data;
+    *len_out = expected_len;
+    return 0;
 }
