@@ -193,8 +193,15 @@ static int build_tree_recursive(const Index *index, const char *prefix, ObjectID
 //
 // Returns 0 on success, -1 on error.
 int tree_from_index(ObjectID *id_out) {
-    // TODO: Implement recursive tree building
-    // (See Lab Appendix for logical steps)
-    (void)id_out;
-    return -1;
+    Index *index = malloc(sizeof(Index));
+    if (!index) return -1;
+
+    if (index_load(index) != 0) {
+        free(index);
+        return -1;
+    }
+
+    int rc = build_tree_recursive(index, "", id_out);
+    free(index);
+    return rc;
 }
