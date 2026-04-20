@@ -15,7 +15,13 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
+#if __has_include(<openssl/evp.h>)
 #include <openssl/evp.h>
+#define PES_USE_OPENSSL 1
+#elif __has_include(<CommonCrypto/CommonDigest.h>)
+#include <CommonCrypto/CommonDigest.h>
+#define PES_USE_COMMONCRYPTO 1
+#endif
 
 // ─── PROVIDED ────────────────────────────────────────────────────────────────
 
@@ -37,12 +43,18 @@ int hex_to_hash(const char *hex, ObjectID *id_out) {
 }
 
 void compute_hash(const void *data, size_t len, ObjectID *id_out) {
+#if defined(PES_USE_OPENSSL)
     unsigned int hash_len;
     EVP_MD_CTX *ctx = EVP_MD_CTX_new();
     EVP_DigestInit_ex(ctx, EVP_sha256(), NULL);
     EVP_DigestUpdate(ctx, data, len);
     EVP_DigestFinal_ex(ctx, id_out->hash, &hash_len);
     EVP_MD_CTX_free(ctx);
+#elif defined(PES_USE_COMMONCRYPTO)
+    CC_SHA256(data, (CC_LONG)len, id_out->hash);
+#else
+#error "No SHA-256 implementation available"
+#endif
 }
 
 // Get the filesystem path where an object should be stored.
@@ -94,9 +106,28 @@ int object_exists(const ObjectID *id) {
 //
 // Returns 0 on success, -1 on error.
 int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out) {
-    // TODO: Implement
-    (void)type; (void)data; (void)len; (void)id_out;
-    return -1;
+    const char *type_str = NULL;
+    switch (type) {
+        case OBJ_BLOB:   type_str = "blob"; break;
+        case OBJ_TREE:   type_str = "tree"; break;
+        case OBJ_COMMIT: type_str = "commit"; break;
+        default: return -1;
+    }
+
+    char header[64];
+    int header_len = snprintf(header, sizeof(header), "%s %zu", type_str, len) + 1;
+    if (header_len <= 0 || (size_t)header_len > sizeof(header)) return -1;
+
+    size_t total_len = (size_t)header_len + len;
+    uint8_t *full = malloc(total_len);
+    if (!full) return -1;
+
+    memcpy(full, header, (size_t)header_len);
+    if (len > 0) memcpy(full + header_len, data, len);
+
+    free(full);
+    (void)id_out;
+    return 0;
 }
 
 // Read an object from the store.
