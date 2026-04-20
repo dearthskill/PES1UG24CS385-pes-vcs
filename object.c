@@ -170,10 +170,33 @@ int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out
         written_total += (size_t)written;
     }
 
-    close(fd);
-    unlink(tmp_path);
+    if (fsync(fd) != 0) {
+        close(fd);
+        unlink(tmp_path);
+        free(full);
+        return -1;
+    }
+
+    if (close(fd) != 0) {
+        unlink(tmp_path);
+        free(full);
+        return -1;
+    }
+
+    if (rename(tmp_path, final_path) != 0) {
+        unlink(tmp_path);
+        free(full);
+        return -1;
+    }
+
+    int dir_fd = open(dir_path, O_RDONLY | O_DIRECTORY);
+    if (dir_fd >= 0) {
+        fsync(dir_fd);
+        close(dir_fd);
+    }
+
     free(full);
-    return -1;
+    return 0;
 }
 
 // Read an object from the store.
