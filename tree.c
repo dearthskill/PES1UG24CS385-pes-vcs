@@ -146,7 +146,28 @@ static int build_tree_recursive(const Index *index, const char *prefix, ObjectID
             tree_entry->mode = entry->mode;
             tree_entry->hash = entry->hash;
             snprintf(tree_entry->name, sizeof(tree_entry->name), "%s", suffix);
+            continue;
         }
+
+        size_t name_len = (size_t)(slash - suffix);
+        if (name_len == 0 || name_len >= sizeof(tree.entries[0].name)) return -1;
+
+        char dirname[256];
+        memcpy(dirname, suffix, name_len);
+        dirname[name_len] = '\0';
+
+        if (tree_has_entry(&tree, dirname)) continue;
+        if (tree.count >= MAX_TREE_ENTRIES) return -1;
+
+        ObjectID child_id;
+        char child_prefix[768];
+        snprintf(child_prefix, sizeof(child_prefix), "%s%s/", prefix, dirname);
+        if (build_tree_recursive(index, child_prefix, &child_id) != 0) return -1;
+
+        TreeEntry *tree_entry = &tree.entries[tree.count++];
+        tree_entry->mode = MODE_DIR;
+        tree_entry->hash = child_id;
+        snprintf(tree_entry->name, sizeof(tree_entry->name), "%s", dirname);
     }
 
     (void)id_out;
