@@ -127,6 +127,32 @@ static int tree_has_entry(const Tree *tree, const char *name) {
     return 0;
 }
 
+static int build_tree_recursive(const Index *index, const char *prefix, ObjectID *id_out) {
+    Tree tree;
+    tree.count = 0;
+    size_t prefix_len = strlen(prefix);
+
+    for (int i = 0; i < index->count; i++) {
+        const IndexEntry *entry = &index->entries[i];
+        if (strncmp(entry->path, prefix, prefix_len) != 0) continue;
+
+        const char *suffix = entry->path + prefix_len;
+        if (*suffix == '\0') continue;
+
+        const char *slash = strchr(suffix, '/');
+        if (!slash) {
+            if (tree.count >= MAX_TREE_ENTRIES) return -1;
+            TreeEntry *tree_entry = &tree.entries[tree.count++];
+            tree_entry->mode = entry->mode;
+            tree_entry->hash = entry->hash;
+            snprintf(tree_entry->name, sizeof(tree_entry->name), "%s", suffix);
+        }
+    }
+
+    (void)id_out;
+    return 0;
+}
+
 // Build a tree hierarchy from the current index and write all tree
 // objects to the object store.
 //
